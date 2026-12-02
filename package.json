@@ -1,0 +1,14 @@
+{
+  "name": "oncallpilot",
+  "version": "1.0.0",
+  "description": "Autonomous incident-response backend. Plain JavaScript static methods, exposed as MCP tools by Graftcode Gateway.",
+  "main": "index.js",
+  "license": "MIT",
+  "scripts": {
+    "seed": "node scripts/seed.js",
+    "approve": "node scripts/approve.js",
+    "test": "node --test test/scenario.test.js",
+    "start": "node scripts/start.js",
+    "dashboard": "node scripts/dashboard.js"
+  }
+}

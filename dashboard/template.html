@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="refresh" content="2" />
+<title>OnCallPilot Dashboard</title>
+<style>
+  :root { --bg:#0b1020; --card:#121a33; --line:#222c4d; --txt:#e6ebff; --mut:#8a96c0; --ok:#2ecc8f; --warn:#f5b942; --bad:#ff5c6c; --acc:#7c8cff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--txt); }
+  header { display:flex; justify-content:space-between; align-items:center; padding:16px 24px; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; margin:0; letter-spacing:.2px; } h1 span { color:var(--acc); }
+  .mut { color:var(--mut); } .mono { font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  main { padding:20px 24px; display:grid; gap:20px; max-width:1200px; margin:0 auto; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .card h3 { margin:0 0 6px; font-size:15px; display:flex; justify-content:space-between; align-items:center; }
+  .pill { font-size:11px; padding:2px 8px; border-radius:99px; font-weight:600; text-transform:uppercase; }
+  .healthy { background:#12382c; color:var(--ok); } .degraded { background:#3d3114; color:var(--warn); } .down { background:#431821; color:var(--bad); }
+  .big { font-size:26px; font-weight:700; } .row { display:flex; justify-content:space-between; margin-top:4px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .panel h2 { margin:0 0 10px; font-size:14px; text-transform:uppercase; letter-spacing:.8px; color:var(--mut); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:20px; } @media (max-width:900px){ .grid2{grid-template-columns:1fr;} }
+  .tl { list-style:none; margin:0; padding:0; max-height:420px; overflow:auto; }
+  .tl li { display:grid; grid-template-columns:70px 78px 1fr; gap:10px; padding:7px 0; border-bottom:1px solid var(--line); align-items:start; }
+  .tag { font-size:11px; padding:1px 7px; border-radius:6px; text-align:center; }
+  .success { background:#12382c; color:var(--ok); } .refused { background:#431821; color:var(--bad); } .error { background:#3d3114; color:var(--warn); }
+  .human { outline:1px solid var(--acc); }
+  .banner { background:#2b2a55; border:1px solid var(--acc); border-radius:12px; padding:12px 16px; }
+  .banner code { background:#0b1020; padding:2px 6px; border-radius:6px; }
+  svg { width:100%; height:180px; display:block; }
+  .legend span { margin-right:14px; font-size:12px; } .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>On<span>Call</span>Pilot <span class="mut" style="font-weight:400">live incident view</span></h1>
+  <div class="mut mono" id="clock"></div>
+</header>
+<main>
+  <div id="approvals"></div>
+  <section class="cards" id="cards"></section>
+  <section class="grid2">
+    <div class="panel"><h2>Error rate, last 60 minutes</h2><div id="chart"></div><div class="legend mut" id="legend"></div></div>
+    <div class="panel"><h2>Deploys</h2><div id="deploys"></div></div>
+  </section>
+  <section class="panel"><h2>Audit timeline (every tool call, plus human decisions)</h2><ul class="tl" id="audit"></ul></section>
+</main>
+<script>
+const D = /*__DATA__*/null;
+const $ = (id) => document.getElementById(id);
+const t = (iso) => iso.substring(11, 19);
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const lastAudit = D.audit.length ? D.audit[D.audit.length - 1].timestamp : D.meta.seedNow;
+$('clock').textContent = 'simulated time ' + t(lastAudit) + 'Z  |  data refreshed ' + new Date(D.generatedAt).toLocaleTimeString();
+
+const pending = D.approvals.filter((a) => a.status === 'pending');
+$('approvals').innerHTML = pending.map((a) =>
+  '<div class="banner"><b>Approval needed:</b> agent wants to <b>' + esc(a.action.toUpperCase()) + ' ' + esc(a.service) + '</b>. Reason: ' + esc(a.reason) +
+  '<br>Run in a terminal: <code>node scripts/approve.js ' + esc(a.approvalId) + '</code></div>').join('');
+
+$('cards').innerHTML = D.services.map((s) =>
+  '<div class="card"><h3>' + esc(s.name) + '<span class="pill ' + s.status + '">' + s.status + '</span></h3>' +
+  '<div class="big">' + s.errorRatePercent.toFixed(1) + '%<span class="mut" style="font-size:12px;font-weight:400"> errors</span></div>' +
+  '<div class="row mut"><span>p95</span><span>' + s.p95LatencyMs + ' ms</span></div>' +
+  '<div class="row mut"><span>version</span><span>' + esc(s.currentVersion) + '</span></div>' +
+  '<div class="row mut"><span>uptime 30d</span><span>' + s.uptimePercent + '%</span></div></div>').join('');
+
+// Error-rate chart (inline SVG, no libraries)
+const colors = { checkout: '#ff5c6c', payments: '#f5b942', search: '#7c8cff', inventory: '#2ecc8f', notifications: '#8a96c0' };
+const W = 600, H = 180, pad = 22;
+let max = 5;
+const series = {};
+for (const s of D.services) { series[s.name] = D.metrics[s.name].slice(-60); series[s.name].forEach((m) => { if (m.errorRatePercent > max) max = m.errorRatePercent; }); }
+max = Math.ceil(max / 10) * 10;
+let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">';
+for (let g = 0; g <= 4; g++) { const y = pad + (H - 2 * pad) * (g / 4); svg += '<line x1="0" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="#222c4d"/><text x="2" y="' + (y - 3) + '" fill="#8a96c0" font-size="10">' + Math.round(max * (1 - g / 4)) + '%</text>'; }
+for (const name of Object.keys(series)) {
+  const pts = series[name].map((m, i) => (i / Math.max(1, series[name].length - 1) * W).toFixed(1) + ',' + (H - pad - (m.errorRatePercent / max) * (H - 2 * pad)).toFixed(1));
+  svg += '<polyline fill="none" stroke="' + colors[name] + '" stroke-width="' + (['checkout', 'payments'].includes(name) ? 2.2 : 1.2) + '" points="' + pts.join(' ') + '"/>';
+}
+$('chart').innerHTML = svg + '</svg>';
+$('legend').innerHTML = Object.keys(colors).map((n) => '<span><i class="dot" style="background:' + colors[n] + '"></i>' + n + '</span>').join('');
+
+// Deploys (last 3 per service, newest first)
+const rows = [];
+for (const name of Object.keys(D.deploys)) D.deploys[name].forEach((d) => rows.push({ svc: name, d }));
+rows.sort((a, b) => (a.d.deployedAt < b.d.deployedAt ? 1 : -1));
+$('deploys').innerHTML = '<ul class="tl" style="max-height:200px">' + rows.slice(0, 7).map((r) =>
+  '<li style="grid-template-columns:90px 1fr"><span class="mono mut">' + r.d.deployedAt.substring(5, 16).replace('T', ' ') + '</span><span><b>' + esc(r.svc) + ' ' + esc(r.d.version) + '</b> ' +
+  (r.d.isRollback ? '<span class="tag refused">rollback</span> ' : '') + '<span class="mut">' + esc(r.d.changeSummary) + '</span></span></li>').join('') + '</ul>';
+
+// Audit timeline, newest first
+$('audit').innerHTML = D.audit.length ? D.audit.slice().reverse().map((e) =>
+  '<li><span class="mono mut">' + t(e.timestamp) + '</span><span class="tag ' + e.outcome + (e.actor === 'human' ? ' human' : '') + '">' + (e.actor === 'human' ? 'HUMAN' : e.outcome) + '</span>' +
+  '<span><b>' + esc(e.method) + '</b> <span class="mono mut">' + esc(e.args) + '</span><br><span class="mut">' + esc(e.detail) + '</span></span></li>').join('')
+  : '<li><span></span><span></span><span class="mut">No calls yet. Connect an agent to the MCP endpoint and start with the first prompt.</span></li>';
+</script>
+</body>
+</html>
